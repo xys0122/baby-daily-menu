@@ -521,17 +521,15 @@ def send_wxpusher(plan: dict, html_content: str, web_url: str = "") -> bool:
     topic_ids = [int(x.strip()) for x in topic_ids_raw.split(",") if x.strip().isdigit()]
     uids = [x.strip() for x in uids_raw.split(",") if x.strip()]
 
-    # 自动同时拉取所有直接扫码关注应用的家人 UID，确保无论扫「应用码」还是「主题码」都能收到
-    auto_uids = fetch_all_app_uids(app_token)
-    for u in auto_uids:
-        if u not in uids:
-            uids.append(u)
+    # 如果已指定主题 ID（如 49101），优先只推给该主题订阅者，避免同时按 UID 重复收到两条消息
+    if not topic_ids and not uids:
+        uids = fetch_all_app_uids(app_token)
+        if uids:
+            print(f"👨‍👩‍👧 已识别到 {len(uids)} 位扫码关注的微信用户：{', '.join(uids)}")
 
     if not topic_ids and not uids:
         print("⚠️ 当前还没有微信扫码关注！请在 WxPusher 后台点开二维码用手机微信扫一下关注。")
         return False
-    if uids:
-        print(f"👨‍👩‍👧 已识别到 {len(uids)} 位扫码关注的微信用户：{', '.join(uids)}")
 
     bf_name = plan["meals"]["breakfast"]["recipe"]["name"]
     lu_name = plan["meals"]["lunch"]["recipe"]["name"]
