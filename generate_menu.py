@@ -702,11 +702,23 @@ def main():
     parser.add_argument("--no-push", action="store_true", help="仅生成本地文件，不推送微信")
     parser.add_argument("--app-token", default="", help="直接传入 WxPusher APP_TOKEN")
     parser.add_argument("--topic-id", default="", help="直接传入 WxPusher TOPIC_ID")
+    parser.add_argument("--wx-appid", default="", help="微信官方测试号 appID")
+    parser.add_argument("--wx-secret", default="", help="微信官方测试号 appsecret")
+    parser.add_argument("--wx-tpl", default="", help="微信官方测试号 模板ID")
+    parser.add_argument("--web-url", default="", help="点击卡片跳转的互动菜单网页链接")
     args = parser.parse_args()
     if args.app_token:
         os.environ["WXPUSHER_APP_TOKEN"] = args.app_token.strip()
     if args.topic_id:
         os.environ["WXPUSHER_TOPIC_IDS"] = args.topic_id.strip()
+    if args.wx_appid:
+        os.environ["WECHAT_APP_ID"] = args.wx_appid.strip()
+    if args.wx_secret:
+        os.environ["WECHAT_APP_SECRET"] = args.wx_secret.strip()
+    if args.wx_tpl:
+        os.environ["WECHAT_TEMPLATE_ID"] = args.wx_tpl.strip()
+    if args.web_url:
+        os.environ["MENU_WEB_URL"] = args.web_url.strip()
 
     config = load_config()
     history = load_history()
