@@ -90,6 +90,7 @@
       <button class="font-btn" id="fontToggleBtn" onclick="toggleFontSize()">🔍 调成超大字</button>
     </div>
 
+    <p id="dateNotice" role="status" hidden></p>
     <div class="day-tabs" id="dayTabs"></div>
     <div class="hero-card" id="heroCard"></div>
     <div class="nutri-box" id="nutriBox"></div>
@@ -110,8 +111,15 @@
   <div class="toast" id="toast"></div>
   <script src="menu_data.js"></script>
   <script>
-    let appData = window.BABY_MENU_DATA || null;
-    let currentDayIdx = 0;
+    const appData = window.BABY_MENU_DATA || {};
+    const upcomingDays = appData.upcoming_days || [];
+    const requestedDate = new URLSearchParams(location.search).get("date") || "";
+    const hasLinkedDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate);
+    const linkedPastDay = (appData.recent_days || []).find(day => day.date === requestedDate);
+    const displayDays = linkedPastDay && !upcomingDays.some(day => day.date === requestedDate)
+      ? [linkedPastDay, ...upcomingDays] : upcomingDays;
+    const linkedDayIdx = displayDays.findIndex(day => day.date === requestedDate);
+    let currentDayIdx = Math.max(0, linkedDayIdx);
     let speakingId = null;
 
     function showToast(msg) {
@@ -177,7 +185,7 @@
 
     function swapMeal(mealKey) {
       const pool = appData.all_recipes[mealKey];
-      const dayPlan = appData.upcoming_days[currentDayIdx];
+      const dayPlan = displayDays[currentDayIdx];
       const curId = dayPlan.meals[mealKey].recipe.id;
       const idx = pool.findIndex(r => r.id === curId);
       const nextRecipe = pool[(idx + 1) % pool.length];
@@ -195,18 +203,18 @@
       const st = getChecks(dateStr);
       st[item] = !st[item];
       localStorage.setItem(`baby_v2_shop_${dateStr}`, JSON.stringify(st));
-      renderShopping(appData.upcoming_days[currentDayIdx]);
+      renderShopping(displayDays[currentDayIdx]);
     }
 
     function resetChecks() {
-      const p = appData.upcoming_days[currentDayIdx];
+      const p = displayDays[currentDayIdx];
       localStorage.removeItem(`baby_v2_shop_${p.date}`);
       renderShopping(p);
       showToast("买菜打勾已重置");
     }
 
     function copyGroupText() {
-      const p = appData.upcoming_days[currentDayIdx];
+      const p = displayDays[currentDayIdx];
       const bf = p.meals.breakfast.recipe;
       const lu = p.meals.lunch.recipe;
       const sn = p.meals.snack.recipe;
@@ -232,7 +240,7 @@
 
     function speakRecipe(mealKey) {
       if (!("speechSynthesis" in window)) return showToast("当前浏览器不支持语音播报");
-      const r = appData.upcoming_days[currentDayIdx].meals[mealKey].recipe;
+      const r = displayDays[currentDayIdx].meals[mealKey].recipe;
       if (speakingId === r.id) {
         window.speechSynthesis.cancel();
         speakingId = null;
@@ -288,15 +296,23 @@
     }
 
     function renderCurrentDay() {
-      if (!appData) return;
-      const labels = ["明天", "后天", "大后天"];
-      document.getElementById("dayTabs").innerHTML = appData.upcoming_days.map((d, i) => `
+      const p = displayDays[currentDayIdx];
+      if (!p) return;
+      const notice = document.getElementById("dateNotice");
+      notice.hidden = !hasLinkedDate || linkedDayIdx >= 0;
+      if (!notice.hidden) {
+        notice.textContent = `此页面暂未收录 ${requestedDate} 的菜单。当前显示 ${p.date} 的菜单。`;
+      }
+      const millisPerDay = 86400000;
+      const beijingDay = Math.floor((Date.now() + 8 * 3600000) / millisPerDay);
+      const relativeLabels = { "-1": "昨天", 0: "今天", 1: "明天", 2: "后天", 3: "大后天" };
+      const labelFor = day => relativeLabels[Math.floor(Date.parse(day.date + "T00:00:00Z") / millisPerDay) - beijingDay] || day.weekday_cn;
+      document.getElementById("dayTabs").innerHTML = displayDays.map((d, i) => `
         <button class="day-tab ${i === currentDayIdx ? 'active' : ''}" onclick="selectDay(${i})">
-          <div>${labels[i] || d.weekday_cn}</div>
+          <div>${labelFor(d)}</div>
           <small>${d.date.slice(5).replace('-', '月')}日</small>
         </button>`).join("");
 
-      const p = appData.upcoming_days[currentDayIdx];
       const bf = p.meals.breakfast.recipe;
       const lu = p.meals.lunch.recipe;
       const sn = p.meals.snack.recipe;

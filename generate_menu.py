@@ -16,11 +16,13 @@ import argparse
 import datetime
 import hashlib
 import html
+import hmac
 import json
 import os
 import urllib.error
 import urllib.parse
 import urllib.request
+from itertools import product
 from pathlib import Path
 
 from recipes_db import BREAKFAST_RECIPES, DINNER_RECIPES, LUNCH_RECIPES, SNACK_RECIPES
@@ -29,6 +31,11 @@ ROOT_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = ROOT_DIR / "config.json"
 HISTORY_PATH = ROOT_DIR / "data" / "history.json"
 DOCS_DIR = ROOT_DIR / "docs"
+
+MEAL_RECIPES = (
+    ("bf_id", BREAKFAST_RECIPES), ("lu_id", LUNCH_RECIPES),
+    ("sn_id", SNACK_RECIPES), ("dn_id", DINNER_RECIPES),
+)
 
 WEEKDAY_CN = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
 
@@ -77,18 +84,24 @@ def calc_age_label(config: dict, target_date: datetime.date) -> str:
 def load_history() -> list:
     if not HISTORY_PATH.exists():
         return []
-    try:
-        with open(HISTORY_PATH, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            return data if isinstance(data, list) else []
-    except Exception:
-        return []
+    with HISTORY_PATH.open(encoding="utf-8") as f:
+        history = json.load(f)
+    if not isinstance(history, list):
+        raise ValueError("排菜历史格式错误，请恢复历史文件后重试。")
+    return history
 
 
 def save_history(history: list) -> None:
     HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with open(HISTORY_PATH, "w", encoding="utf-8") as f:
+    temporary = HISTORY_PATH.with_suffix(".tmp")
+    with temporary.open("w", encoding="utf-8") as f:
         json.dump(history[-30:], f, ensure_ascii=False, indent=2)
+    temporary.replace(HISTORY_PATH)
+
+
+def load_published_menu() -> dict:
+    menu_js = (DOCS_DIR / "menu_data.js").read_text(encoding="utf-8").strip()
+    return json.loads(menu_js.removeprefix("window.BABY_MENU_DATA = ").removesuffix(";"))
 
 
 def format_amount(val: float) -> str:
@@ -163,21 +176,9 @@ def score_combo(
     lu: dict,
     sn: dict,
     dn: dict,
-    recent_main_ids: set,
-    recent_snack_ids: set,
     prev_had_noodle: bool,
 ) -> float:
     score = 100.0
-
-    # 1. 防近期重复（主餐 7 天不重样，加餐 5 天不重样）
-    if bf["id"] in recent_main_ids:
-        score -= 90
-    if lu["id"] in recent_main_ids:
-        score -= 90
-    if dn["id"] in recent_main_ids:
-        score -= 90
-    if sn["id"] in recent_snack_ids:
-        score -= 75
 
     # 2. 严控软滑食物依赖：同天不吃两顿面、不吃两顿蒸蛋
     noodle_count = (1 if bf["form"] == "noodle" else 0) + (1 if dn["form"] == "noodle" else 0)
@@ -189,17 +190,7 @@ def score_combo(
     if prev_had_noodle and noodle_count > 0:
         score -= 12
 
-    # 3. 强制每日必有红肉/肝血补铁（核心儿科营养指标！）
-    all_tags = bf.get("tags", []) + lu.get("tags", []) + dn.get("tags", []) + sn.get("tags", [])
-    tag_set = set(all_tags)
-    proteins = [bf["main_protein"], lu["main_protein"], dn["main_protein"]]
-    has_iron_meat = ("补铁" in tag_set) or any(
-        any(k in p for k in ("beef", "pork", "liver", "iron")) for p in proteins
-    )
-    if has_iron_meat:
-        score += 35
-    else:
-        score -= 90
+    tag_set = set(bf.get("tags", []) + lu.get("tags", []) + dn.get("tags", []) + sn.get("tags", []))
 
     # 4. 兼顾宝宝喜好作为食欲抓手（每天命中 1～2 项鱼/虾/面条/鸡蛋羹即可，不过度堆砌）
     fav_hits = len(tag_set.intersection({"鱼", "虾", "面条", "鸡蛋羹"}))
@@ -289,49 +280,64 @@ def build_day_plan(target_date: datetime.date, config: dict, bf: dict, lu: dict,
     }
 
 
+def has_red_meat(recipe: dict) -> bool:
+    # 只检查主选食材，括号中的可选猪肉以及鸭血、猪肝不单独计作红肉。
+    names = ("牛肉", "牛里脊", "猪肉", "猪里脊", "猪前腿", "猪瘦肉", "羊肉")
+    for item in recipe["ingredients"]:
+        primary_name = item["item"].split("（", 1)[0]
+        if item["category"] == "鱼虾肉类" and any(name in primary_name for name in names):
+            return True
+    return False
+
+
+def plan_from_record(record: dict, config: dict):
+    selected = []
+    for key, recipes in MEAL_RECIPES:
+        recipe = next((r for r in recipes if r["id"] == record.get(key)), None)
+        if recipe is None:
+            return None
+        selected.append(recipe)
+    return build_day_plan(datetime.date.fromisoformat(record["date"]), config, *selected)
+
+
 def pick_menu_for_date(target_date: datetime.date, config: dict, history_records: list) -> dict:
     date_str = target_date.isoformat()
-    for rec in history_records:
-        if rec.get("date") == date_str:
-            bf = next((r for r in BREAKFAST_RECIPES if r["id"] == rec.get("bf_id")), None)
-            lu = next((r for r in LUNCH_RECIPES if r["id"] == rec.get("lu_id")), None)
-            sn = next((r for r in SNACK_RECIPES if r["id"] == rec.get("sn_id")), None)
-            dn = next((r for r in DINNER_RECIPES if r["id"] == rec.get("dn_id")), None)
-            if bf and lu and sn and dn:
-                return build_day_plan(target_date, config, bf, lu, sn, dn)
+    for record in history_records:
+        if record.get("date") == date_str:
+            previous = plan_from_record(record, config)
+            if previous is None:
+                raise ValueError(f"{date_str} 的已排菜谱无法从菜库恢复，请核对历史记录。")
+            return previous
 
-    prior = [r for r in history_records if r.get("date", "") < date_str]
-    recent_main = prior[-7:]
-    recent_snack = prior[-5:]
+    # 任意连续七个自然日内，同一餐位的菜谱只出现一次。
+    first_day = (target_date - datetime.timedelta(days=6)).isoformat()
+    recent = [r for r in history_records if first_day <= r["date"] < date_str]
+    candidates = []
+    for key, recipes in MEAL_RECIPES:
+        used = {r.get(key) for r in recent}
+        candidates.append([recipe for recipe in recipes if recipe["id"] not in used])
 
-    recent_main_ids = set()
-    for r in recent_main:
-        recent_main_ids.update([r.get("bf_id"), r.get("lu_id"), r.get("dn_id")])
-
-    recent_snack_ids = {r.get("sn_id") for r in recent_snack if r.get("sn_id")}
-
-    prev_had_noodle = False
-    if prior:
-        last = prior[-1]
-        p_bf = next((x for x in BREAKFAST_RECIPES if x["id"] == last.get("bf_id")), None)
-        p_dn = next((x for x in DINNER_RECIPES if x["id"] == last.get("dn_id")), None)
-        if (p_bf and p_bf["form"] == "noodle") or (p_dn and p_dn["form"] == "noodle"):
-            prev_had_noodle = True
-
+    yesterday = (target_date - datetime.timedelta(days=1)).isoformat()
+    last = next((r for r in recent if r["date"] == yesterday), {})
+    prev_had_noodle = any(recipe["id"] in (last.get("bf_id"), last.get("dn_id")) and recipe["form"] == "noodle"
+                          for recipe in BREAKFAST_RECIPES + DINNER_RECIPES)
+    meat_ids = {recipe["id"] for recipes in candidates for recipe in recipes if has_red_meat(recipe)}
     best_combo = None
-    best_score = -9999.0
+    best_score = float("-inf")
+    for bf, lu, sn, dn in product(*candidates):
+        meat_count = sum(recipe["id"] in meat_ids for recipe in (bf, lu, dn))
+        if not meat_count:
+            continue
+        # 尽量把含红肉的可选菜分摊到本周各天。
+        base_score = score_combo(bf, lu, sn, dn, prev_had_noodle) - (meat_count - 1) * 75
+        seed_key = f"{date_str}-{bf['id']}-{lu['id']}-{sn['id']}-{dn['id']}"
+        jitter = (int(hashlib.md5(seed_key.encode("utf-8")).hexdigest()[:6], 16) % 1000) / 100.0
+        if base_score + jitter > best_score:
+            best_score = base_score + jitter
+            best_combo = (bf, lu, sn, dn)
 
-    for bf in BREAKFAST_RECIPES:
-        for lu in LUNCH_RECIPES:
-            for sn in SNACK_RECIPES:
-                for dn in DINNER_RECIPES:
-                    base_sc = score_combo(bf, lu, sn, dn, recent_main_ids, recent_snack_ids, prev_had_noodle)
-                    seed_key = f"{date_str}-{bf['id']}-{lu['id']}-{sn['id']}-{dn['id']}"
-                    jitter = (int(hashlib.md5(seed_key.encode("utf-8")).hexdigest()[:6], 16) % 1000) / 100.0
-                    if base_sc + jitter > best_score:
-                        best_score = base_sc + jitter
-                        best_combo = (bf, lu, sn, dn)
-
+    if best_combo is None:
+        raise ValueError(f"{date_str} 的菜库无法同时满足每日红肉和七天同餐不重样。")
     bf, lu, sn, dn = best_combo
     return build_day_plan(target_date, config, bf, lu, sn, dn)
 
@@ -447,7 +453,7 @@ def render_wechat_html(plan: dict, web_url: str = "") -> str:
             👉 打开互动版（买菜打勾 / 换菜 / 语音读做法）
           </a>
         </div>
-        """
+        """.strip()
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -505,7 +511,7 @@ def fetch_all_app_uids(app_token: str) -> list:
     with urllib.request.urlopen(req, timeout=15) as resp:
         res_data = json.loads(resp.read().decode("utf-8"))
         if res_data.get("code") != 1000:
-            raise RuntimeError(f"查询关注用户列表失败: {res_data}")
+            raise RuntimeError(f"查询关注用户列表失败，错误码 {res_data.get('code')}。")
         records = (res_data.get("data") or {}).get("records") or []
         return [r["uid"] for r in records if r.get("uid")]
 
@@ -525,7 +531,7 @@ def send_wxpusher(plan: dict, html_content: str, web_url: str = "") -> bool:
     if not topic_ids and not uids:
         uids = fetch_all_app_uids(app_token)
         if uids:
-            print(f"👨‍👩‍👧 已识别到 {len(uids)} 位扫码关注的微信用户：{', '.join(uids)}")
+            print(f"已识别到 {len(uids)} 位扫码关注者。")
 
     if not topic_ids and not uids:
         print("⚠️ 当前还没有微信扫码关注！请在 WxPusher 后台点开二维码用手机微信扫一下关注。")
@@ -576,9 +582,9 @@ def send_wxpusher(plan: dict, html_content: str, web_url: str = "") -> bool:
         # 如果传入的数字是 appId 而非 topicId，自动降级仅按关注用户 UID 推送
         res_retry = _post_msg([], uids)
         if res_retry.get("code") == 1000:
-            print(f"[成功] WxPusher 已按关注用户列表送达！日期：{plan['date_cn']} | 返回：{res_retry.get('data')}")
+            print(f"WxPusher 已接受按关注者列表发送的请求。日期：{plan['date_cn']}")
             return True
-    raise RuntimeError(f"WxPusher 返回异常: {res_data}")
+    raise RuntimeError(f"WxPusher 返回错误码 {res_data.get('code')}。")
 
 
 def _clean_wx_field(text: str, max_len: int = 18) -> str:
@@ -587,7 +593,7 @@ def _clean_wx_field(text: str, max_len: int = 18) -> str:
     return cleaned[:max_len] if len(cleaned) > max_len else cleaned
 
 
-def send_wechat_official_test(plan: dict, web_url: str = "") -> bool:
+def send_wechat_official_test(plan: dict, web_url: str = "", remember_delivery: bool = False) -> bool:
     """
     通过腾讯微信官方『公众平台接口测试号』直接推送到所有扫码家人的普通微信（0元、免下App）。
     自动拉取关注列表中的所有家人 openid 逐一发送。
@@ -602,7 +608,14 @@ def send_wechat_official_test(plan: dict, web_url: str = "") -> bool:
     app_secret = os.environ.get("WECHAT_APP_SECRET", "").strip()
     template_id = os.environ.get("WECHAT_TEMPLATE_ID", "").strip()
     if not (app_id and app_secret and template_id):
-        return False
+        raise RuntimeError("请先配置测试号的 WECHAT_APP_ID、WECHAT_APP_SECRET 和 WECHAT_TEMPLATE_ID。")
+
+    if remember_delivery:
+        history = load_history()
+        record = next((entry for entry in history if entry.get("date") == plan["date"]), None)
+        if record is None:
+            raise RuntimeError("缺少本次菜单的排菜记录，无法记录推送结果。")
+        receipts = record.setdefault("wechat_receipts", [])
 
     # 1. 获取 access_token
     token_url = (
@@ -613,7 +626,7 @@ def send_wechat_official_test(plan: dict, web_url: str = "") -> bool:
         t_data = json.loads(resp.read().decode("utf-8"))
     access_token = t_data.get("access_token")
     if not access_token:
-        raise RuntimeError(f"获取微信 access_token 失败: {t_data}")
+        raise RuntimeError(f"获取微信 access_token 失败，错误码 {t_data.get('errcode')}。")
 
     # 2. 自动拉取所有扫码关注测试号的家人 openid
     openids_env = os.environ.get("WECHAT_OPENIDS", "").strip()
@@ -623,6 +636,8 @@ def send_wechat_official_test(plan: dict, web_url: str = "") -> bool:
         users_url = f"https://api.weixin.qq.com/cgi-bin/user/get?access_token={urllib.parse.quote(access_token)}"
         with urllib.request.urlopen(users_url, timeout=15) as resp:
             u_data = json.loads(resp.read().decode("utf-8"))
+        if u_data.get("errcode"):
+            raise RuntimeError(f"微信关注列表查询失败，错误码 {u_data['errcode']}。")
         openids = ((u_data.get("data") or {}).get("openid")) or []
 
     if not openids:
@@ -635,8 +650,16 @@ def send_wechat_official_test(plan: dict, web_url: str = "") -> bool:
     dn_name = _clean_wx_field(plan["meals"]["dinner"]["recipe"]["name"].split("+")[0].strip())
 
     send_url = f"https://api.weixin.qq.com/cgi-bin/message/template/send?access_token={urllib.parse.quote(access_token)}"
+    openids = list(dict.fromkeys(openids))
     ok_count = 0
+    skipped_count = 0
     for oid in openids:
+        if remember_delivery:
+            # 每日独立的签名，公开的排菜记录不含 openid，且不能跨天关联关注者。
+            receipt = hmac.digest(app_secret.encode(), f"{plan['date']}:{oid}".encode(), "sha256").hex()
+            if receipt in receipts:
+                skipped_count += 1
+                continue
         payload = {
             "touser": oid,
             "template_id": template_id,
@@ -660,11 +683,14 @@ def send_wechat_official_test(plan: dict, web_url: str = "") -> bool:
             r_json = json.loads(resp.read().decode("utf-8"))
             if r_json.get("errcode") == 0:
                 ok_count += 1
+                if remember_delivery:
+                    receipts.append(receipt)
+                    save_history(history)
             else:
-                print(f"⚠️ 向 {oid} 发送失败: {r_json}")
+                print(f"微信拒绝了一条推送，错误码 {r_json.get('errcode')}。")
 
-    print(f"[成功] 微信官方测试号已直接推送到 {ok_count}/{len(openids)} 位家人的普通微信！")
-    return ok_count > 0
+    print(f"微信接口本次接受 {ok_count} 条，已有成功记录 {skipped_count} 条，共 {len(openids)} 位关注者。")
+    return ok_count + skipped_count == len(openids)
 
 
 def send_pushplus(plan: dict, html_content: str) -> bool:
@@ -692,14 +718,16 @@ def send_pushplus(plan: dict, html_content: str) -> bool:
         if res_data.get("code") == 200:
             print(f"[成功] PushPlus 微信推送已送达！日期：{plan['date_cn']}")
             return True
-        raise RuntimeError(f"PushPlus 返回异常: {res_data}")
+        raise RuntimeError(f"PushPlus 返回错误码 {res_data.get('code')}。")
 
 
 def main():
     parser = argparse.ArgumentParser(description="生成宝宝明日三餐两点营养菜单并推送到微信")
     parser.add_argument("--date", default="", help="目标日期 YYYY-MM-DD")
     parser.add_argument("--days", type=int, default=7, help="同时生成未来几天供网页预览")
-    parser.add_argument("--no-push", action="store_true", help="仅生成本地文件，不推送微信")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--no-push", action="store_true", help="仅生成本地文件，不推送微信")
+    mode.add_argument("--send-published-wechat", action="store_true", help="推送已发布的菜单，跳过本日已成功发送的关注者")
     parser.add_argument("--app-token", default="", help="直接传入 WxPusher APP_TOKEN")
     parser.add_argument("--topic-id", default="", help="直接传入 WxPusher TOPIC_ID")
     parser.add_argument("--wx-appid", default="", help="微信官方测试号 appID")
@@ -720,9 +748,25 @@ def main():
     if args.web_url:
         os.environ["MENU_WEB_URL"] = args.web_url.strip()
 
+    tomorrow = datetime.date.fromisoformat(args.date) if args.date else (get_beijing_today() + datetime.timedelta(days=1))
+    web_url = os.environ.get("MENU_WEB_URL", "").strip()
+    if web_url:
+        parsed = urllib.parse.urlsplit(web_url)
+        query = [(key, value) for key, value in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True) if key != "date"]
+        query.append(("date", tomorrow.isoformat()))
+        web_url = parsed._replace(query=urllib.parse.urlencode(query)).geturl()
+    if args.send_published_wechat:
+        if not web_url.startswith("https://"):
+            parser.exit(1, "缺少可供微信打开的 HTTPS 菜单网址。\n")
+        published = load_published_menu()["tomorrow"]
+        if published["date"] != tomorrow.isoformat():
+            parser.exit(1, "已发布菜单与目标日期不一致，请重新生成。\n")
+        if not send_wechat_official_test(published, web_url, remember_delivery=True):
+            parser.exit(1, "微信推送尚未全部成功。\n")
+        return
+
     config = load_config()
     history = load_history()
-    tomorrow = datetime.date.fromisoformat(args.date) if args.date else (get_beijing_today() + datetime.timedelta(days=1))
 
     sim_history = list(history)
     week_plans = []
@@ -739,12 +783,24 @@ def main():
         save_history(history)
 
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
-    web_url = os.environ.get("MENU_WEB_URL", "").strip()
 
+    first_recent = (tomorrow - datetime.timedelta(days=7)).isoformat()
+    previous_data = load_published_menu() if (DOCS_DIR / "menu_data.js").exists() else {}
+    snapshots = {p["date"]: p for p in previous_data.get("recent_days", [])}
+    if previous_data.get("tomorrow"):
+        previous_day = previous_data["tomorrow"]
+        snapshots[previous_day["date"]] = previous_day
+    recent_days = []
+    for record in sorted(history, key=lambda r: r["date"]):
+        if first_recent <= record["date"] < tomorrow.isoformat():
+            day = snapshots.get(record["date"]) or plan_from_record(record, config)
+            if day:
+                recent_days.append(day)
     export_payload = {
-        "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "generated_at": datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).isoformat(timespec="seconds"),
         "tomorrow": tomorrow_plan,
         "upcoming_days": week_plans,
+        "recent_days": recent_days,
         "all_recipes": {
             "breakfast": BREAKFAST_RECIPES,
             "lunch": LUNCH_RECIPES,
@@ -771,7 +827,8 @@ def main():
 
     if not args.no_push:
         if os.environ.get("WECHAT_APP_ID") and os.environ.get("WECHAT_APP_SECRET"):
-            send_wechat_official_test(tomorrow_plan, web_url=web_url)
+            if not send_wechat_official_test(tomorrow_plan, web_url=web_url):
+                parser.exit(1, "微信推送尚未全部成功。\n")
         elif os.environ.get("PUSHPLUS_TOKEN"):
             send_pushplus(tomorrow_plan, wechat_html)
         elif os.environ.get("WXPUSHER_APP_TOKEN"):

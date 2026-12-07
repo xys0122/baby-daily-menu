@@ -2,44 +2,87 @@ name: 每日自动生成宝宝菜单并推送到微信
 
 on:
   schedule:
-    # UTC 时间 06:00 = 北京时间每天下午 14:00 准时推送明日菜单
+    # UTC 06:00 对应北京时间 14:00。
     - cron: '0 6 * * *'
-  workflow_dispatch: # 支持在 GitHub 页面手动点一下“Run workflow”立即测试推送
+  workflow_dispatch:
+    inputs:
+      send_wechat:
+        description: 发布网页后发送微信
+        type: boolean
+        default: true
 
-permissions:
-  contents: write
+concurrency:
+  group: daily-baby-menu
+  cancel-in-progress: false
 
 jobs:
-  push-tomorrow-menu:
+  daily-menu:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: 拉取最新菜谱与排菜历史
+      - name: 拉取最新菜谱与推送记录
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
 
-      - name: 设置 Python 环境
+      - name: 设置 Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: 生成明日宝宝菜单并推送至妈妈微信
+      - name: 获取菜单网页地址
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: 生成明日菜单
+        env:
+          MENU_WEB_URL: ${{ secrets.MENU_WEB_URL || steps.pages.outputs.base_url }}
+        run: python3 generate_menu.py --no-push
+
+      - name: 保存菜单与排菜历史
+        run: |
+          git config user.name "baby-menu-bot"
+          git config user.email "baby-menu-bot@users.noreply.github.com"
+          git add data/history.json docs/
+          if ! git diff --cached --quiet; then
+            git commit -m "更新明日菜单"
+            git push
+          fi
+
+      - name: 上传菜单网页
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs/
+
+      - name: 发布菜单网页
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: 向关注者发送已发布的菜单
+        id: wechat
+        if: github.event_name == 'schedule' || inputs.send_wechat
         env:
           WECHAT_APP_ID: ${{ secrets.WECHAT_APP_ID }}
           WECHAT_APP_SECRET: ${{ secrets.WECHAT_APP_SECRET }}
           WECHAT_TEMPLATE_ID: ${{ secrets.WECHAT_TEMPLATE_ID }}
-          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
-          PUSHPLUS_TOPIC: ${{ secrets.PUSHPLUS_TOPIC }}
-          WXPUSHER_APP_TOKEN: ${{ secrets.WXPUSHER_APP_TOKEN }}
-          WXPUSHER_TOPIC_IDS: ${{ secrets.WXPUSHER_TOPIC_IDS }}
-          WXPUSHER_UIDS: ${{ secrets.WXPUSHER_UIDS }}
-          MENU_WEB_URL: ${{ secrets.MENU_WEB_URL }}
-        run: python3 generate_menu.py
+          WECHAT_OPENIDS: ${{ secrets.WECHAT_OPENIDS }}
+          MENU_WEB_URL: ${{ secrets.MENU_WEB_URL || steps.deployment.outputs.page_url }}
+        run: python3 generate_menu.py --send-published-wechat
 
-      - name: 自动保存排菜历史与网页数据（保证连续7天不重样）
+      - name: 保存微信已接受的推送记录
+        if: always() && (steps.wechat.outcome == 'success' || steps.wechat.outcome == 'failure')
         run: |
-          git config user.name "baby-menu-bot"
-          git config user.email "baby-menu-bot@users.noreply.github.com"
-          git add data/ docs/
+          git add data/history.json
           if ! git diff --cached --quiet; then
-            git commit -m "chore: 自动更新明日宝宝菜单"
+            git commit -m "保存当日微信推送回执"
+            git pull --rebase
             git push
           fi
