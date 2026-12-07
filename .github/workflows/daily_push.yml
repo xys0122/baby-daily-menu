@@ -10,6 +10,10 @@ on:
         description: 发布网页后发送微信
         type: boolean
         default: true
+      resend_date:
+        description: 仅重发上一份已发布菜单时填写其日期（YYYY-MM-DD）
+        type: string
+        required: false
 
 concurrency:
   group: daily-baby-menu
@@ -38,19 +42,24 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: 设置菜单提交身份
+        run: |
+          git config user.name "baby-menu-bot"
+          git config user.email "baby-menu-bot@users.noreply.github.com"
+
       - name: 获取菜单网页地址
         id: pages
         uses: actions/configure-pages@v5
 
       - name: 生成明日菜单
+        if: inputs.resend_date == ''
         env:
           MENU_WEB_URL: ${{ secrets.MENU_WEB_URL || steps.pages.outputs.base_url }}
         run: python3 generate_menu.py --no-push
 
       - name: 保存菜单与排菜历史
+        if: inputs.resend_date == ''
         run: |
-          git config user.name "baby-menu-bot"
-          git config user.email "baby-menu-bot@users.noreply.github.com"
           git add data/history.json docs/
           if ! git diff --cached --quiet; then
             git commit -m "更新明日菜单"
@@ -58,11 +67,13 @@ jobs:
           fi
 
       - name: 上传菜单网页
+        if: inputs.resend_date == ''
         uses: actions/upload-pages-artifact@v4
         with:
           path: docs/
 
       - name: 发布菜单网页
+        if: inputs.resend_date == ''
         id: deployment
         uses: actions/deploy-pages@v4
 
@@ -74,8 +85,14 @@ jobs:
           WECHAT_APP_SECRET: ${{ secrets.WECHAT_APP_SECRET }}
           WECHAT_TEMPLATE_ID: ${{ secrets.WECHAT_TEMPLATE_ID }}
           WECHAT_OPENIDS: ${{ secrets.WECHAT_OPENIDS }}
-          MENU_WEB_URL: ${{ secrets.MENU_WEB_URL || steps.deployment.outputs.page_url }}
-        run: python3 generate_menu.py --send-published-wechat
+          MENU_WEB_URL: ${{ secrets.MENU_WEB_URL || steps.pages.outputs.base_url }}
+          RESEND_DATE: ${{ inputs.resend_date }}
+        run: |
+          if [[ -n "$RESEND_DATE" ]]; then
+            python3 generate_menu.py --send-published-wechat --date "$RESEND_DATE" --resend-id "$GITHUB_RUN_ID"
+          else
+            python3 generate_menu.py --send-published-wechat
+          fi
 
       - name: 保存微信已接受的推送记录
         if: always() && (steps.wechat.outcome == 'success' || steps.wechat.outcome == 'failure')

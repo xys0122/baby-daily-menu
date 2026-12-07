@@ -593,7 +593,7 @@ def _clean_wx_field(text: str, max_len: int = 18) -> str:
     return cleaned[:max_len] if len(cleaned) > max_len else cleaned
 
 
-def send_wechat_official_test(plan: dict, web_url: str = "", remember_delivery: bool = False) -> bool:
+def send_wechat_official_test(plan: dict, web_url: str = "", remember_delivery: bool = False, resend_id: str = "") -> bool:
     """
     通过腾讯微信官方『公众平台接口测试号』直接推送到所有扫码家人的普通微信（0元、免下App）。
     自动拉取关注列表中的所有家人 openid 逐一发送。
@@ -616,6 +616,9 @@ def send_wechat_official_test(plan: dict, web_url: str = "", remember_delivery: 
         if record is None:
             raise RuntimeError("缺少本次菜单的排菜记录，无法记录推送结果。")
         receipts = record.setdefault("wechat_receipts", [])
+        batch_receipts = receipts
+        if resend_id:
+            batch_receipts = record.setdefault("wechat_resends", {}).setdefault(resend_id, [])
 
     # 1. 获取 access_token
     token_url = (
@@ -657,7 +660,7 @@ def send_wechat_official_test(plan: dict, web_url: str = "", remember_delivery: 
         if remember_delivery:
             # 每日独立的签名，公开的排菜记录不含 openid，且不能跨天关联关注者。
             receipt = hmac.digest(app_secret.encode(), f"{plan['date']}:{oid}".encode(), "sha256").hex()
-            if receipt in receipts:
+            if receipt in batch_receipts:
                 skipped_count += 1
                 continue
         payload = {
@@ -684,7 +687,9 @@ def send_wechat_official_test(plan: dict, web_url: str = "", remember_delivery: 
             if r_json.get("errcode") == 0:
                 ok_count += 1
                 if remember_delivery:
-                    receipts.append(receipt)
+                    batch_receipts.append(receipt)
+                    if resend_id and receipt not in receipts:
+                        receipts.append(receipt)
                     save_history(history)
             else:
                 print(f"微信拒绝了一条推送，错误码 {r_json.get('errcode')}。")
@@ -728,6 +733,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--no-push", action="store_true", help="仅生成本地文件，不推送微信")
     mode.add_argument("--send-published-wechat", action="store_true", help="推送已发布的菜单，跳过本日已成功发送的关注者")
+    parser.add_argument("--resend-id", default="", help="手动重发批次，同一批次的成功收件人只发送一次")
     parser.add_argument("--app-token", default="", help="直接传入 WxPusher APP_TOKEN")
     parser.add_argument("--topic-id", default="", help="直接传入 WxPusher TOPIC_ID")
     parser.add_argument("--wx-appid", default="", help="微信官方测试号 appID")
@@ -735,6 +741,8 @@ def main():
     parser.add_argument("--wx-tpl", default="", help="微信官方测试号 模板ID")
     parser.add_argument("--web-url", default="", help="点击卡片跳转的互动菜单网页链接")
     args = parser.parse_args()
+    if args.resend_id and not (args.send_published_wechat and args.date):
+        parser.error("手动重发需要指定已发布菜单和日期。")
     if args.app_token:
         os.environ["WXPUSHER_APP_TOKEN"] = args.app_token.strip()
     if args.topic_id:
@@ -761,7 +769,7 @@ def main():
         published = load_published_menu()["tomorrow"]
         if published["date"] != tomorrow.isoformat():
             parser.exit(1, "已发布菜单与目标日期不一致，请重新生成。\n")
-        if not send_wechat_official_test(published, web_url, remember_delivery=True):
+        if not send_wechat_official_test(published, web_url, remember_delivery=True, resend_id=args.resend_id):
             parser.exit(1, "微信推送尚未全部成功。\n")
         return
 
