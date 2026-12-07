@@ -568,7 +568,11 @@ def send_wxpusher(plan: dict, html_content: str, web_url: str = "") -> bool:
 
     res_data = _post_msg(topic_ids, uids)
     if res_data.get("code") == 1000:
-        print(f"[成功] WxPusher 微信推送已送达！日期：{plan['date_cn']} | 返回：{res_data.get('data')}")
+        sent_list = res_data.get("data") or []
+        if not sent_list:
+            print("⚠️ 接口连通成功，但当前接收人数为 0（还没有人用手机微信扫码关注该主题/应用二维码）！")
+            return False
+        print(f"[成功] WxPusher 微信推送已送达 {len(sent_list)} 人！日期：{plan['date_cn']}")
         return True
     if topic_ids and uids:
         # 如果传入的数字是 appId 而非 topicId，自动降级仅按关注用户 UID 推送
