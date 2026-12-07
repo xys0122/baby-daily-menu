@@ -581,6 +581,92 @@ def send_wxpusher(plan: dict, html_content: str, web_url: str = "") -> bool:
     raise RuntimeError(f"WxPusher 返回异常: {res_data}")
 
 
+def _clean_wx_field(text: str, max_len: int = 18) -> str:
+    """遵守微信官方模板消息新规：去除特殊符号并控制在20字以内。"""
+    cleaned = "".join(ch for ch in text if "\u4e00" <= ch <= "\u9fff" or ch.isalnum() or ch in "（）、+~-：.")
+    return cleaned[:max_len] if len(cleaned) > max_len else cleaned
+
+
+def send_wechat_official_test(plan: dict, web_url: str = "") -> bool:
+    """
+    通过腾讯微信官方『公众平台接口测试号』直接推送到所有扫码家人的普通微信（0元、免下App）。
+    自动拉取关注列表中的所有家人 openid 逐一发送。
+    模板建议内容：
+    明日日期：{{date.DATA}}
+    营养早饭：{{breakfast.DATA}}
+    主力午饭：{{lunch.DATA}}
+    下午加餐：{{snack.DATA}}
+    均衡晚饭：{{dinner.DATA}}
+    """
+    app_id = os.environ.get("WECHAT_APP_ID", "").strip()
+    app_secret = os.environ.get("WECHAT_APP_SECRET", "").strip()
+    template_id = os.environ.get("WECHAT_TEMPLATE_ID", "").strip()
+    if not (app_id and app_secret and template_id):
+        return False
+
+    # 1. 获取 access_token
+    token_url = (
+        f"https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential"
+        f"&appid={urllib.parse.quote(app_id)}&secret={urllib.parse.quote(app_secret)}"
+    )
+    with urllib.request.urlopen(token_url, timeout=15) as resp:
+        t_data = json.loads(resp.read().decode("utf-8"))
+    access_token = t_data.get("access_token")
+    if not access_token:
+        raise RuntimeError(f"获取微信 access_token 失败: {t_data}")
+
+    # 2. 自动拉取所有扫码关注测试号的家人 openid
+    openids_env = os.environ.get("WECHAT_OPENIDS", "").strip()
+    if openids_env:
+        openids = [x.strip() for x in openids_env.split(",") if x.strip()]
+    else:
+        users_url = f"https://api.weixin.qq.com/cgi-bin/user/get?access_token={urllib.parse.quote(access_token)}"
+        with urllib.request.urlopen(users_url, timeout=15) as resp:
+            u_data = json.loads(resp.read().decode("utf-8"))
+        openids = ((u_data.get("data") or {}).get("openid")) or []
+
+    if not openids:
+        print("⚠️ 微信测试号当前还没有人扫码关注！请在测试号页面扫『测试号二维码』关注。")
+        return False
+
+    bf_name = _clean_wx_field(plan["meals"]["breakfast"]["recipe"]["name"].split("+")[0].strip())
+    lu_name = _clean_wx_field(plan["meals"]["lunch"]["recipe"]["name"].split("+")[0].strip())
+    sn_name = _clean_wx_field(plan["meals"]["snack"]["recipe"]["name"].split("+")[0].strip())
+    dn_name = _clean_wx_field(plan["meals"]["dinner"]["recipe"]["name"].split("+")[0].strip())
+
+    send_url = f"https://api.weixin.qq.com/cgi-bin/message/template/send?access_token={urllib.parse.quote(access_token)}"
+    ok_count = 0
+    for oid in openids:
+        payload = {
+            "touser": oid,
+            "template_id": template_id,
+            "data": {
+                "date": {"value": _clean_wx_field(plan["date_cn"])},
+                "breakfast": {"value": bf_name},
+                "lunch": {"value": lu_name},
+                "snack": {"value": sn_name},
+                "dinner": {"value": dn_name},
+            },
+        }
+        if web_url:
+            payload["url"] = web_url
+        req = urllib.request.Request(
+            send_url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            r_json = json.loads(resp.read().decode("utf-8"))
+            if r_json.get("errcode") == 0:
+                ok_count += 1
+            else:
+                print(f"⚠️ 向 {oid} 发送失败: {r_json}")
+
+    print(f"[成功] 微信官方测试号已直接推送到 {ok_count}/{len(openids)} 位家人的普通微信！")
+    return ok_count > 0
+
+
 def send_pushplus(plan: dict, html_content: str) -> bool:
     token = os.environ.get("PUSHPLUS_TOKEN", "").strip()
     if not token:
@@ -672,10 +758,12 @@ def main():
     print(f"   🍜 17:00 晚饭：{tomorrow_plan['meals']['dinner']['recipe']['name']}")
 
     if not args.no_push:
-        if os.environ.get("WXPUSHER_APP_TOKEN"):
-            send_wxpusher(tomorrow_plan, wechat_html, web_url=web_url)
+        if os.environ.get("WECHAT_APP_ID") and os.environ.get("WECHAT_APP_SECRET"):
+            send_wechat_official_test(tomorrow_plan, web_url=web_url)
         elif os.environ.get("PUSHPLUS_TOKEN"):
             send_pushplus(tomorrow_plan, wechat_html)
+        elif os.environ.get("WXPUSHER_APP_TOKEN"):
+            send_wxpusher(tomorrow_plan, wechat_html, web_url=web_url)
         else:
             print("ℹ️ 未检测到微信推送密钥环境变量，已更新本地预览文件。")
 
