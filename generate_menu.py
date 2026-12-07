@@ -521,12 +521,17 @@ def send_wxpusher(plan: dict, html_content: str, web_url: str = "") -> bool:
     topic_ids = [int(x.strip()) for x in topic_ids_raw.split(",") if x.strip().isdigit()]
     uids = [x.strip() for x in uids_raw.split(",") if x.strip()]
 
+    # 自动同时拉取所有直接扫码关注应用的家人 UID，确保无论扫「应用码」还是「主题码」都能收到
+    auto_uids = fetch_all_app_uids(app_token)
+    for u in auto_uids:
+        if u not in uids:
+            uids.append(u)
+
     if not topic_ids and not uids:
-        uids = fetch_all_app_uids(app_token)
-        if not uids:
-            print("⚠️ 当前还没有微信扫码关注该应用！请在 WxPusher 后台『关注应用』页面用手机微信扫一下二维码关注。")
-            return False
-        print(f"👨‍👩‍👧 已自动识别到 {len(uids)} 位扫码关注的家人：{', '.join(uids)}")
+        print("⚠️ 当前还没有微信扫码关注！请在 WxPusher 后台点开二维码用手机微信扫一下关注。")
+        return False
+    if uids:
+        print(f"👨‍👩‍👧 已识别到 {len(uids)} 位扫码关注的微信用户：{', '.join(uids)}")
 
     bf_name = plan["meals"]["breakfast"]["recipe"]["name"]
     lu_name = plan["meals"]["lunch"]["recipe"]["name"]
@@ -541,29 +546,37 @@ def send_wxpusher(plan: dict, html_content: str, web_url: str = "") -> bool:
         f"晚:{dn_name}"
     )
 
-    payload = {
-        "appToken": app_token,
-        "content": html_content,
-        "summary": summary[:95],
-        "contentType": 2,
-        "topicIds": topic_ids,
-        "uids": uids,
-    }
-    if web_url:
-        payload["url"] = web_url
+    def _post_msg(t_ids: list, u_ids: list) -> dict:
+        p = {
+            "appToken": app_token,
+            "content": html_content,
+            "summary": summary[:95],
+            "contentType": 2,
+            "topicIds": t_ids,
+            "uids": u_ids,
+        }
+        if web_url:
+            p["url"] = web_url
+        req = urllib.request.Request(
+            "https://wxpusher.zjiecode.com/api/send/message",
+            data=json.dumps(p).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read().decode("utf-8"))
 
-    req = urllib.request.Request(
-        "https://wxpusher.zjiecode.com/api/send/message",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        res_data = json.loads(resp.read().decode("utf-8"))
-        if res_data.get("code") == 1000:
-            print(f"[成功] WxPusher 微信推送已送达！日期：{plan['date_cn']}")
+    res_data = _post_msg(topic_ids, uids)
+    if res_data.get("code") == 1000:
+        print(f"[成功] WxPusher 微信推送已送达！日期：{plan['date_cn']} | 返回：{res_data.get('data')}")
+        return True
+    if topic_ids and uids:
+        # 如果传入的数字是 appId 而非 topicId，自动降级仅按关注用户 UID 推送
+        res_retry = _post_msg([], uids)
+        if res_retry.get("code") == 1000:
+            print(f"[成功] WxPusher 已按关注用户列表送达！日期：{plan['date_cn']} | 返回：{res_retry.get('data')}")
             return True
-        raise RuntimeError(f"WxPusher 返回异常: {res_data}")
+    raise RuntimeError(f"WxPusher 返回异常: {res_data}")
 
 
 def send_pushplus(plan: dict, html_content: str) -> bool:
@@ -600,9 +613,12 @@ def main():
     parser.add_argument("--days", type=int, default=7, help="同时生成未来几天供网页预览")
     parser.add_argument("--no-push", action="store_true", help="仅生成本地文件，不推送微信")
     parser.add_argument("--app-token", default="", help="直接传入 WxPusher APP_TOKEN")
+    parser.add_argument("--topic-id", default="", help="直接传入 WxPusher TOPIC_ID")
     args = parser.parse_args()
     if args.app_token:
         os.environ["WXPUSHER_APP_TOKEN"] = args.app_token.strip()
+    if args.topic_id:
+        os.environ["WXPUSHER_TOPIC_IDS"] = args.topic_id.strip()
 
     config = load_config()
     history = load_history()
