@@ -1,0 +1,43 @@
+name: 每日自动生成宝宝菜单并推送到微信
+
+on:
+  schedule:
+    # UTC 时间 10:30 = 北京时间每天 18:30（宝宝17点吃完晚饭后从容推送明天菜单）
+    # 如想改成下午 16:00 推送，把下面改成 '0 8 * * *' 即可
+    - cron: '30 10 * * *'
+  workflow_dispatch: # 支持在 GitHub 页面手动点一下“Run workflow”立即测试推送
+
+permissions:
+  contents: write
+
+jobs:
+  push-tomorrow-menu:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取最新菜谱与排菜历史
+        uses: actions/checkout@v4
+
+      - name: 设置 Python 环境
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 生成明日宝宝菜单并推送至妈妈微信
+        env:
+          WXPUSHER_APP_TOKEN: ${{ secrets.WXPUSHER_APP_TOKEN }}
+          WXPUSHER_TOPIC_IDS: ${{ secrets.WXPUSHER_TOPIC_IDS }}
+          WXPUSHER_UIDS: ${{ secrets.WXPUSHER_UIDS }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          PUSHPLUS_TOPIC: ${{ secrets.PUSHPLUS_TOPIC }}
+          MENU_WEB_URL: ${{ secrets.MENU_WEB_URL }}
+        run: python3 generate_menu.py
+
+      - name: 自动保存排菜历史与网页数据（保证连续7天不重样）
+        run: |
+          git config user.name "baby-menu-bot"
+          git config user.email "baby-menu-bot@users.noreply.github.com"
+          git add data/ docs/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: 自动更新明日宝宝菜单"
+            git push
+          fi

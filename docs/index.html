@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=2.0" />
+  <title>明日宝宝科学营养菜单 · 三餐两点大字版</title>
+  <style>
+    :root {
+      --bg: #FFFBF5;
+      --card: #FFFFFF;
+      --primary: #E65100;
+      --primary-soft: #FFF3E0;
+      --teal: #00695C;
+      --teal-soft: #E0F2F1;
+      --ink: #1C1917;
+      --muted: #57534E;
+      --border: #E7E0D6;
+      --base-size: 20px;
+    }
+    body.xlarge { --base-size: 23px; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      padding: 0 0 48px 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: var(--base-size);
+      line-height: 1.6;
+    }
+    .container { max-width: 640px; margin: 0 auto; padding: 14px; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; }
+    .brand-tag { font-size: 0.88em; font-weight: 800; color: var(--primary); background: var(--primary-soft); padding: 6px 12px; border-radius: 999px; }
+    .font-btn { border: 2px solid var(--primary); background: #FFF; color: var(--primary); font-size: 0.88em; font-weight: 800; padding: 6px 14px; border-radius: 999px; cursor: pointer; }
+    .font-btn.active { background: var(--primary); color: #FFF; }
+    .day-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 12px; scrollbar-width: none; }
+    .day-tabs::-webkit-scrollbar { display: none; }
+    .day-tab { flex: 0 0 auto; border: 2px solid var(--border); background: #FFF; color: var(--ink); border-radius: 14px; padding: 8px 14px; font-size: 0.88em; font-weight: 700; cursor: pointer; text-align: center; min-width: 92px; }
+    .day-tab.active { background: var(--primary); border-color: var(--primary); color: #FFF; box-shadow: 0 4px 10px rgba(230, 81, 0, 0.22); }
+    .day-tab small { display: block; font-size: 0.78em; font-weight: 500; opacity: 0.9; }
+    .hero-card { background: linear-gradient(135deg, #FF7043 0%, #E64A19 100%); color: #FFF; border-radius: 20px; padding: 20px 18px; box-shadow: 0 6px 18px rgba(230, 74, 25, 0.22); margin-bottom: 14px; }
+    .hero-sub { font-size: 0.86em; opacity: 0.95; }
+    .hero-title { font-size: 1.32em; font-weight: 900; margin: 4px 0 12px 0; line-height: 1.3; }
+    .overview-box { background: rgba(255, 255, 255, 0.17); border-radius: 14px; padding: 12px 14px; font-size: 0.94em; line-height: 1.72; }
+    .hero-btn { width: 100%; margin-top: 14px; border: none; background: #FFF; color: #D84315; font-size: 0.9em; font-weight: 800; padding: 11px 14px; border-radius: 12px; cursor: pointer; }
+    .nutri-box { background: #F1F8E9; border: 2px solid #AED581; border-radius: 16px; padding: 14px 16px; margin-bottom: 16px; font-size: 0.88em; color: #33691E; }
+    .prep-box { border-radius: 16px; padding: 14px 16px; margin-bottom: 18px; font-size: 0.92em; }
+    .prep-box.warn { background: #FFF3E0; border-left: 6px solid #FB8C00; color: #4E342E; }
+    .prep-box.ok { background: #E8F5E9; border-left: 6px solid #43A047; color: #1B5E20; }
+    .section-card { background: var(--card); border: 2px solid #80CBC4; border-radius: 20px; padding: 18px; margin-bottom: 20px; }
+    .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; }
+    .section-title { font-size: 1.18em; font-weight: 900; color: var(--teal); margin: 0; }
+    .clear-btn { border: 1px solid #B2DFDB; background: var(--teal-soft); color: var(--teal); font-size: 0.78em; font-weight: 700; padding: 5px 10px; border-radius: 8px; cursor: pointer; }
+    .cat-badge { display: inline-block; background: var(--teal-soft); color: var(--teal); font-size: 0.88em; font-weight: 800; padding: 5px 12px; border-radius: 8px; margin: 14px 0 6px 0; }
+    .shop-item { display: flex; align-items: flex-start; gap: 12px; padding: 12px 6px; border-bottom: 1px dashed #E5E5E5; cursor: pointer; user-select: none; }
+    .shop-item:last-child { border-bottom: none; }
+    .check-box { flex: 0 0 30px; height: 30px; border: 2.5px solid var(--teal); border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 900; color: #FFF; margin-top: 2px; background: #FFF; }
+    .shop-item.checked .check-box { background: #2E7D32; border-color: #2E7D32; }
+    .shop-item.checked .shop-main { text-decoration: line-through; opacity: 0.48; }
+    .shop-main { flex: 1; }
+    .shop-line1 { display: flex; justify-content: space-between; align-items: baseline; font-size: 1.03em; font-weight: 800; gap: 10px; }
+    .shop-qty { color: #D84315; white-space: nowrap; }
+    .shop-note { font-size: 0.84em; color: var(--muted); margin-top: 2px; }
+    .meal-card { background: var(--card); border: 2px solid var(--border); border-radius: 20px; padding: 18px; margin-bottom: 20px; }
+    .meal-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+    .meal-time { font-size: 0.88em; font-weight: 800; padding: 4px 10px; border-radius: 8px; }
+    .meal-time.bf { background: #FFF3E0; color: #E65100; }
+    .meal-time.lu { background: #E0F2F1; color: #00695C; }
+    .meal-time.sn { background: #FCE4EC; color: #AD1457; }
+    .meal-time.dn { background: #E8EAF6; color: #283593; }
+    .swap-btn { border: 1.5px solid #D6D3D1; background: #FAFAF9; color: #44403C; font-size: 0.82em; font-weight: 700; padding: 6px 12px; border-radius: 999px; cursor: pointer; }
+    .meal-name { font-size: 1.25em; font-weight: 900; margin: 8px 0 8px 0; line-height: 1.35; }
+    .chew-line { font-size: 0.86em; color: #00695C; font-weight: 700; margin-bottom: 8px; }
+    .flex-box { background: #E3F2FD; color: #0D47A1; border-radius: 10px; padding: 9px 12px; font-size: 0.86em; margin-bottom: 10px; }
+    .why-box { background: #FAF6F0; border-radius: 12px; padding: 10px 13px; font-size: 0.88em; color: #5D4037; margin-bottom: 12px; }
+    .ing-line { font-size: 0.94em; margin-bottom: 14px; }
+    .voice-btn { width: 100%; border: 2px solid #FF7043; background: #FFF8F5; color: #D84315; font-size: 0.95em; font-weight: 800; padding: 11px 16px; border-radius: 14px; cursor: pointer; margin-bottom: 14px; }
+    .voice-btn.speaking { background: #D84315; color: #FFF; }
+    .step-item { display: flex; gap: 10px; margin-bottom: 12px; align-items: flex-start; }
+    .step-num { flex: 0 0 28px; height: 28px; border-radius: 50%; background: #FF7043; color: #FFF; font-weight: 800; font-size: 0.85em; display: flex; align-items: center; justify-content: center; margin-top: 3px; }
+    .step-text { flex: 1; }
+    .tip-box { background: #FFF8E1; border-radius: 12px; padding: 12px 14px; font-size: 0.88em; color: #B71C1C; margin-top: 10px; }
+    .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: rgba(28, 25, 23, 0.92); color: #FFF; padding: 12px 22px; border-radius: 999px; font-size: 0.9em; font-weight: 700; z-index: 999; display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="top-bar">
+      <span class="brand-tag" id="ageBadge">👶 20个月女宝 · 三餐两点科学版</span>
+      <button class="font-btn" id="fontToggleBtn" onclick="toggleFontSize()">🔍 调成超大字</button>
+    </div>
+
+    <div class="day-tabs" id="dayTabs"></div>
+    <div class="hero-card" id="heroCard"></div>
+    <div class="nutri-box" id="nutriBox"></div>
+    <div id="prepContainer"></div>
+
+    <div class="section-card">
+      <div class="section-header">
+        <h2 class="section-title">🛒 买菜与水果清单（点一下打勾）</h2>
+        <button class="clear-btn" onclick="resetChecks()">重置打勾</button>
+      </div>
+      <div style="font-size:0.84em;color:#666;">三餐与下午加餐所需食材已自动合并总量</div>
+      <div id="shoppingList"></div>
+    </div>
+
+    <div id="mealsContainer"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="menu_data.js"></script>
+  <script>
+    let appData = window.BABY_MENU_DATA || null;
+    let currentDayIdx = 0;
+    let speakingId = null;
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.style.display = "block";
+      clearTimeout(window._tt);
+      window._tt = setTimeout(() => { el.style.display = "none"; }, 2200);
+    }
+
+    function toggleFontSize() {
+      const isXL = document.body.classList.toggle("xlarge");
+      const btn = document.getElementById("fontToggleBtn");
+      btn.classList.toggle("active", isXL);
+      btn.textContent = isXL ? "🔍 已是超大字" : "🔍 调成超大字";
+    }
+
+    function formatAmt(val) {
+      if (Math.abs(val - Math.round(val)) < 1e-5) return String(Math.round(val));
+      if (Math.abs(val - 0.5) < 1e-5) return "半";
+      return Number(val.toFixed(1)).toString();
+    }
+
+    function recomputeDay(dayPlan) {
+      const meals = [
+        ["早饭", dayPlan.meals.breakfast.recipe],
+        ["午饭", dayPlan.meals.lunch.recipe],
+        ["下午加餐", dayPlan.meals.snack.recipe],
+        ["晚饭", dayPlan.meals.dinner.recipe]
+      ];
+      const merged = {};
+      meals.forEach(([lb, r]) => {
+        (r.ingredients || []).forEach(ing => {
+          const cat = ing.category || "其他食材";
+          const key = `${cat}||${ing.item}||${ing.unit}`;
+          if (!merged[key]) merged[key] = { category: cat, item: ing.item, amount: 0, unit: ing.unit, notes: [], used_in: [] };
+          merged[key].amount += Number(ing.amount);
+          if (ing.note && !merged[key].notes.includes(ing.note)) merged[key].notes.push(ing.note);
+          if (!merged[key].used_in.includes(lb)) merged[key].used_in.push(lb);
+        });
+      });
+      const grouped = { "鱼虾肉类": [], "新鲜蔬菜": [], "新鲜水果": [], "蛋奶豆制品": [], "主食杂粮": [] };
+      Object.values(merged).forEach(it => {
+        if (!grouped[it.category]) grouped[it.category] = [];
+        let hint = "";
+        if (["个", "根", "条"].includes(it.unit) && it.amount > 1 && Math.abs(it.amount - Math.round(it.amount)) > 0.1) {
+          hint = `（买${Math.floor(it.amount) + 1}${it.unit}够用）`;
+        }
+        grouped[it.category].push({
+          item: it.item,
+          quantity: `${formatAmt(it.amount)}${it.unit}${hint}`,
+          note: it.notes.join("；"),
+          used_in: it.used_in.join("+")
+        });
+      });
+      dayPlan.shopping = { grouped };
+      const preps = [];
+      [["明早09:00早饭", dayPlan.meals.breakfast.recipe], ["明天午饭", dayPlan.meals.lunch.recipe], ["明天晚饭", dayPlan.meals.dinner.recipe]].forEach(([lb, r]) => {
+        if (r.prep_tonight) preps.push(`【${lb}】${r.prep_tonight}`);
+      });
+      dayPlan.prep_tonight = preps;
+    }
+
+    function swapMeal(mealKey) {
+      const pool = appData.all_recipes[mealKey];
+      const dayPlan = appData.upcoming_days[currentDayIdx];
+      const curId = dayPlan.meals[mealKey].recipe.id;
+      const idx = pool.findIndex(r => r.id === curId);
+      const nextRecipe = pool[(idx + 1) % pool.length];
+      dayPlan.meals[mealKey].recipe = nextRecipe;
+      recomputeDay(dayPlan);
+      renderCurrentDay();
+      showToast(`已换成：${nextRecipe.name}`);
+    }
+
+    function getChecks(dateStr) {
+      try { return JSON.parse(localStorage.getItem(`baby_v2_shop_${dateStr}`) || "{}"); } catch (e) { return {}; }
+    }
+
+    function toggleCheck(dateStr, item) {
+      const st = getChecks(dateStr);
+      st[item] = !st[item];
+      localStorage.setItem(`baby_v2_shop_${dateStr}`, JSON.stringify(st));
+      renderShopping(appData.upcoming_days[currentDayIdx]);
+    }
+
+    function resetChecks() {
+      const p = appData.upcoming_days[currentDayIdx];
+      localStorage.removeItem(`baby_v2_shop_${p.date}`);
+      renderShopping(p);
+      showToast("买菜打勾已重置");
+    }
+
+    function copyGroupText() {
+      const p = appData.upcoming_days[currentDayIdx];
+      const bf = p.meals.breakfast.recipe;
+      const lu = p.meals.lunch.recipe;
+      const sn = p.meals.snack.recipe;
+      const dn = p.meals.dinner.recipe;
+      const buy = [];
+      ["鱼虾肉类", "新鲜蔬菜", "新鲜水果", "蛋奶豆制品"].forEach(c => {
+        (p.shopping.grouped[c] || []).forEach(it => buy.push(`  · ${it.item} ${it.quantity}`));
+      });
+      const txt = [
+        `👶【${p.date_cn} 宝宝三餐两点】`,
+        `🍼 08:00 晨起奶：180ml + 维生素D3 1粒`,
+        `🥣 09:00 早饭：${bf.name}`,
+        `🍲 12:00 午饭：${lu.name}`,
+        `🥛 15:00 加餐：${sn.name}`,
+        `🍜 17:00 晚饭：${dn.name}`,
+        `🌙 19:30 睡前奶：180～200ml（喝完刷牙）`,
+        ``,
+        `🛒【需买食材与水果】`,
+        ...buy
+      ].join("\n");
+      navigator.clipboard.writeText(txt).then(() => showToast("✅ 已复制！可直接去家庭微信群粘贴"));
+    }
+
+    function speakRecipe(mealKey) {
+      if (!("speechSynthesis" in window)) return showToast("当前浏览器不支持语音播报");
+      const r = appData.upcoming_days[currentDayIdx].meals[mealKey].recipe;
+      if (speakingId === r.id) {
+        window.speechSynthesis.cancel();
+        speakingId = null;
+        return renderCurrentDay();
+      }
+      window.speechSynthesis.cancel();
+      const ings = r.ingredients.map(i => `${i.item}${formatAmt(Number(i.amount))}${i.unit}`).join("，");
+      const steps = r.steps.map((s, idx) => `第${idx + 1}步：${s}`).join("。");
+      const utter = new SpeechSynthesisUtterance(`${r.name}。用料：${ings}。${steps}。喂养叮嘱：${r.baby_tip}`);
+      utter.lang = "zh-CN";
+      utter.rate = 0.92;
+      speakingId = r.id;
+      utter.onend = () => { speakingId = null; renderCurrentDay(); };
+      window.speechSynthesis.speak(utter);
+      renderCurrentDay();
+    }
+
+    function selectDay(i) {
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      speakingId = null;
+      currentDayIdx = i;
+      renderCurrentDay();
+    }
+
+    function renderShopping(p) {
+      const cats = [
+        ["鱼虾肉类", "🐟 鱼虾肉类（菜场现买）"],
+        ["新鲜蔬菜", "🥬 新鲜蔬菜（深色菜为主）"],
+        ["新鲜水果", "🍎 应季水果（加餐切小块，不榨汁）"],
+        ["蛋奶豆制品", "🥛 蛋奶与豆制品（含无糖酸奶/原制奶酪）"],
+        ["主食杂粮", "🌾 主食粗杂粮（先看家里有没有）"]
+      ];
+      const checks = getChecks(p.date);
+      let html = "";
+      cats.forEach(([k, title]) => {
+        const list = (p.shopping.grouped && p.shopping.grouped[k]) || [];
+        if (!list.length) return;
+        html += `<div class="cat-badge">${title}</div>`;
+        list.forEach(it => {
+          const checked = !!checks[it.item];
+          const safe = it.item.replace(/'/g, "\\'");
+          html += `
+            <div class="shop-item ${checked ? 'checked' : ''}" onclick="toggleCheck('${p.date}', '${safe}')">
+              <div class="check-box">${checked ? '✓' : ''}</div>
+              <div class="shop-main">
+                <div class="shop-line1"><span>${it.item}</span><span class="shop-qty">${it.quantity}</span></div>
+                <div class="shop-note">${it.note ? it.note + '（' + it.used_in + '）' : '用于：' + it.used_in}</div>
+              </div>
+            </div>`;
+        });
+      });
+      document.getElementById("shoppingList").innerHTML = html;
+    }
+
+    function renderCurrentDay() {
+      if (!appData) return;
+      const labels = ["明天", "后天", "大后天"];
+      document.getElementById("dayTabs").innerHTML = appData.upcoming_days.map((d, i) => `
+        <button class="day-tab ${i === currentDayIdx ? 'active' : ''}" onclick="selectDay(${i})">
+          <div>${labels[i] || d.weekday_cn}</div>
+          <small>${d.date.slice(5).replace('-', '月')}日</small>
+        </button>`).join("");
+
+      const p = appData.upcoming_days[currentDayIdx];
+      const bf = p.meals.breakfast.recipe;
+      const lu = p.meals.lunch.recipe;
+      const sn = p.meals.snack.recipe;
+      const dn = p.meals.dinner.recipe;
+
+      document.getElementById("heroCard").innerHTML = `
+        <div class="hero-sub">📅 ${p.date_cn} · 儿科营养师三餐两点方案</div>
+        <div class="hero-title">全天饮食与奶量安排</div>
+        <div class="overview-box">
+          <div>🍼 <b>08:00 晨起奶：</b>180ml 奶 + <b>维生素D3 1粒</b></div>
+          <div>🥣 <b>09:00 早饭：</b>${bf.name}</div>
+          <div>🍲 <b>12:00 午饭：</b>${lu.name}</div>
+          <div>🥛 <b>15:00 加餐：</b>${sn.name}</div>
+          <div>🍜 <b>17:00 晚饭：</b>${dn.name}</div>
+          <div>🌙 <b>19:30 睡前奶：</b>180～200ml 奶（喝完刷牙）</div>
+        </div>
+        <button class="hero-btn" onclick="copyGroupText()">📋 一键复制全天菜单发家庭群</button>
+      `;
+
+      document.getElementById("nutriBox").innerHTML = `
+        <div style="font-weight:900;margin-bottom:5px;">📊 当日营养达标核对：</div>
+        ${(p.nutrition_badges || []).map(b => `<div style="margin-bottom:3px;">${b}</div>`).join("")}
+      `;
+
+      document.getElementById("prepContainer").innerHTML = (p.prep_tonight && p.prep_tonight.length)
+        ? `<div class="prep-box warn"><b>🌙 今晚提前准备提醒：</b>${p.prep_tonight.map(x => `<div>• ${x}</div>`).join("")}</div>`
+        : `<div class="prep-box ok">✨ <b>今晚无需提前泡发或解冻</b>，明早买新鲜食材现做即可！</div>`;
+
+      renderShopping(p);
+
+      const defs = [
+        ["breakfast", "bf", "🥣 " + p.meals.breakfast.time],
+        ["lunch", "lu", "🍲 " + p.meals.lunch.time],
+        ["snack", "sn", "🥛 " + p.meals.snack.time],
+        ["dinner", "dn", "🍜 " + p.meals.dinner.time]
+      ];
+      document.getElementById("mealsContainer").innerHTML = defs.map(([k, cls, title]) => {
+        const r = p.meals[k].recipe;
+        const ings = r.ingredients.map(i => `${i.item} ${formatAmt(Number(i.amount))}${i.unit}`).join("、");
+        const isSp = speakingId === r.id;
+        return `
+          <div class="meal-card">
+            <div class="meal-top">
+              <span class="meal-time ${cls}">${title}</span>
+              <button class="swap-btn" onclick="swapMeal('${k}')">🔄 换一款</button>
+            </div>
+            <div class="meal-name">${r.name}</div>
+            ${r.chew_level ? `<div class="chew-line">🦷 咀嚼锻炼：${r.chew_level}</div>` : ''}
+            ${r.flex_tip ? `<div class="flex-box">⏰ <b>按午睡时间灵活调整：</b>${r.flex_tip}</div>` : ''}
+            <div class="why-box">💡 <b>营养师搭配理由：</b>${r.why_fit}</div>
+            <div class="ing-line"><b>🥢 本顿用料：</b>${ings}</div>
+            <button class="voice-btn ${isSp ? 'speaking' : ''}" onclick="speakRecipe('${k}')">
+              ${isSp ? '⏹ 正在语音朗读（点此停止）' : '🔊 点我语音读做法（手湿不用翻手机）'}
+            </button>
+            ${r.steps.map((s, idx) => `<div class="step-item"><div class="step-num">${idx + 1}</div><div class="step-text">${s}</div></div>`).join("")}
+            <div class="tip-box">❤️ <b>喂养叮嘱：</b>${r.baby_tip}</div>
+          </div>`;
+      }).join("");
+    }
+
+    renderCurrentDay();
+  </script>
+</body>
+</html>
