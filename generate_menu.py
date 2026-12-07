@@ -19,6 +19,7 @@ import html
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -494,16 +495,38 @@ def render_wechat_html(plan: dict, web_url: str = "") -> str:
 </html>"""
 
 
+def fetch_all_app_uids(app_token: str) -> list:
+    """
+    当未手动指定 TOPIC_ID 或 UID 时，自动查询关注了该 WxPusher 应用的所有家人 UID，
+    这样家人只需扫「关注应用」二维码即可自动每天收到菜单，无需额外配置主题 ID！
+    """
+    url = f"https://wxpusher.zjiecode.com/api/fun/wxuser/v2?appToken={urllib.parse.quote(app_token)}&page=1&pageSize=100"
+    req = urllib.request.Request(url, method="GET")
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        res_data = json.loads(resp.read().decode("utf-8"))
+        if res_data.get("code") != 1000:
+            raise RuntimeError(f"查询关注用户列表失败: {res_data}")
+        records = (res_data.get("data") or {}).get("records") or []
+        return [r["uid"] for r in records if r.get("uid")]
+
+
 def send_wxpusher(plan: dict, html_content: str, web_url: str = "") -> bool:
     app_token = os.environ.get("WXPUSHER_APP_TOKEN", "").strip()
     topic_ids_raw = os.environ.get("WXPUSHER_TOPIC_IDS", "").strip()
     uids_raw = os.environ.get("WXPUSHER_UIDS", "").strip()
 
-    if not app_token or (not topic_ids_raw and not uids_raw):
+    if not app_token:
         return False
 
     topic_ids = [int(x.strip()) for x in topic_ids_raw.split(",") if x.strip().isdigit()]
     uids = [x.strip() for x in uids_raw.split(",") if x.strip()]
+
+    if not topic_ids and not uids:
+        uids = fetch_all_app_uids(app_token)
+        if not uids:
+            print("⚠️ 当前还没有微信扫码关注该应用！请在 WxPusher 后台『关注应用』页面用手机微信扫一下二维码关注。")
+            return False
+        print(f"👨‍👩‍👧 已自动识别到 {len(uids)} 位扫码关注的家人：{', '.join(uids)}")
 
     bf_name = plan["meals"]["breakfast"]["recipe"]["name"]
     lu_name = plan["meals"]["lunch"]["recipe"]["name"]
@@ -576,7 +599,10 @@ def main():
     parser.add_argument("--date", default="", help="目标日期 YYYY-MM-DD")
     parser.add_argument("--days", type=int, default=7, help="同时生成未来几天供网页预览")
     parser.add_argument("--no-push", action="store_true", help="仅生成本地文件，不推送微信")
+    parser.add_argument("--app-token", default="", help="直接传入 WxPusher APP_TOKEN")
     args = parser.parse_args()
+    if args.app_token:
+        os.environ["WXPUSHER_APP_TOKEN"] = args.app_token.strip()
 
     config = load_config()
     history = load_history()
