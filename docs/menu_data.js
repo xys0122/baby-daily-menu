@@ -1,5 +1,5 @@
 window.BABY_MENU_DATA = {
-  "generated_at": "2026-12-17T00:55:05+08:00",
+  "generated_at": "2026-12-17T20:41:53+08:00",
   "tomorrow": {
     "date": "2026-12-18",
     "date_cn": "12月18日（星期五）",
