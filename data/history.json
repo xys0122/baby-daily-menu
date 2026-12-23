@@ -187,6 +187,11 @@
     "bf_id": "bf_05",
     "lu_id": "lu_05",
     "sn_id": "sn_03",
-    "dn_id": "dn_03"
+    "dn_id": "dn_03",
+    "wechat_receipts": [
+      "97ad9380f4d9bee06f663a458f76774350304d32d7a8f431debe8d61bab3e9be",
+      "eaeabbc1d028255228616e48017726f7e796bb5a1dbace31d11d1b2fc7924920",
+      "e898fc26e68dfd7f924878e15458bf38fd369a3a5057d21a36d04413a596a62a"
+    ]
   }
 ]
